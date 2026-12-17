@@ -150,6 +150,20 @@ button.slot:hover .hud{background:var(--c5);color:#fff}
 }
 </style>
 
+<style>
+/* one slide label for the whole deck: it stays put while the slides move under it, only its text changes */
+.eb-fix{position:fixed;z-index:80;pointer-events:none;margin:0!important;overflow:hidden;transition:width .24s var(--ease)}
+.eb-fix.sw>*{animation:eb-in .3s steps(6) both}
+.eb-fix.sw>b{animation-duration:.18s}
+@keyframes eb-in{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 0 0 0)}}
+@media (min-width:900px){.slide .eyebrow{opacity:0}}
+@media (max-width:899px){.eb-fix{display:none}}
+/* the output cards: each coloured band runs its specimen live, like the cover */
+.out .band{position:relative;overflow:hidden}
+.out .band .band-cv{position:absolute;inset:0;width:100%;height:100%;display:block}
+.out .band b{position:relative;z-index:1}
+@media (prefers-reduced-motion:reduce){.eb-fix,.eb-fix.sw>*{transition:none;animation:none}}
+</style>
 <main class="deck" id="deck">
 
 <!-- ============ 01 COVER ============ -->
@@ -1175,24 +1189,39 @@ function tween(get,set,to,ms,done){
 }
 function warm(i){[i+1,i-1,i+2].forEach(j=>{const s=slides[j];if(!s||s._w)return;s._w=1;$$('img',s).forEach(im=>{if(im.decode&&im.loading!=='lazy')im.decode().catch(()=>{})})})}
 function go(i,smooth=true){
-  i=clamp(i,0,N-1);const s=slides[i];aim=i;reveal(s);setCur(i);syncVids();HERO.sync();
-  const end=()=>{deck.classList.remove('moving');aim=-1;syncVids();HERO.sync();warm(i)};
+  i=clamp(i,0,N-1);const s=slides[i];aim=i;reveal(s);setCur(i);syncVids();HERO.sync();BANDS.sync();
+  const end=()=>{deck.classList.remove('moving');aim=-1;syncVids();HERO.sync();BANDS.sync();warm(i)};
   if(desk()){deck.classList.add('moving');tween(()=>deck.scrollLeft,v=>{deck.scrollLeft=v},s.offsetLeft,smooth?340:0,end)}
   else{const to=Math.max(0,s.getBoundingClientRect().top+scrollY-40);tween(()=>scrollY,v=>scrollTo(0,v),to,smooth?clamp(260+Math.abs(to-scrollY)/14,300,620):0,end)}
 }
 const step=d=>go((aim>=0?aim:cur)+d);
-addEventListener('touchstart',()=>{if(aim>=0){cancelAnimationFrame(tw);deck.classList.remove('moving');aim=-1;HERO.sync()}},{passive:true});
+addEventListener('touchstart',()=>{if(aim>=0){cancelAnimationFrame(tw);deck.classList.remove('moving');aim=-1;HERO.sync();BANDS.sync()}},{passive:true});
 function setCur(i){
   if(i===cur||i<0)return;cur=i;const s=slides[i];
   slides.forEach((x,j)=>{x.classList.toggle('cur',j===i);x._tick.setAttribute('aria-current',j===i)});
   reveal(s);
-  $('#ro-slide').innerHTML=`<b>${pad(i+1)}</b> / ${pad(N)}`;
+  EB.set(i);$('#ro-slide').innerHTML=`<b>${pad(i+1)}</b> / ${pad(N)}`;
   $('#ctl-name').innerHTML=`<b>${pad(i+1)}</b> ${esc(s.dataset.name)}`;
   $$('.sys nav button').forEach(b=>b.classList.toggle('on',b.dataset.part===s.dataset.part));
   $('#prev').disabled=i===0;$('#next').disabled=i===N-1;
   $('.ruler b').style.width=(i+1)/N*100+'%';
   try{history.replaceState(null,'','#'+s.id)}catch(e){}
 }
+/* ---------- the slide label: one fixed panel, the slides slide under it and only its text changes ---------- */
+const EB=(()=>{
+  const el=document.createElement('p');el.className='eyebrow eb-fix';el.setAttribute('aria-hidden','true');document.body.appendChild(el);
+  let src=null,last='';
+  function pos(){const s=slides[0],e=s&&$('.eyebrow',s);if(!e)return;const r=e.getBoundingClientRect(),q=s.getBoundingClientRect(),d=deck.getBoundingClientRect();
+    el.style.left=Math.round(r.left-q.left+d.left)+'px';el.style.top=Math.round(r.top-q.top+d.top)+'px'}
+  function fill(anim){if(!src)return;const h=src.innerHTML;if(h===last)return;last=h;
+    el.style.setProperty('--ac',getComputedStyle(src.closest('.slide')).getPropertyValue('--ac'));
+    const w0=el.offsetWidth;el.style.width='';el.innerHTML=h;
+    if(!anim||!w0||RM.matches||!desk())return;const w1=el.offsetWidth;
+    el.style.width=w0+'px';void el.offsetWidth;el.style.width=w1+'px';el.classList.remove('sw');void el.offsetWidth;el.classList.add('sw')}
+  el.addEventListener('transitionend',e=>{if(e.target===el)el.style.width=''});
+  const mo=new MutationObserver(()=>fill(false));$$('.slide .eyebrow').forEach(e=>mo.observe(e,{subtree:true,childList:true,characterData:true}));
+  pos();
+  return{set(i){src=$('.eyebrow',slides[i]);fill(true)},pos}})();
 function reveal(s){
   if(s.classList.contains('in'))return;s.classList.add('in');
   if(cfg.wipe&&!RM.matches)$$('.win[data-wipe] .win-body',s).forEach(b=>wipe(b,getComputedStyle(b).getPropertyValue('--ac').trim()||cfg.c5,30,300));
@@ -1457,6 +1486,69 @@ const HERO=(()=>{
   if(document.fonts&&document.fonts.load)Promise.all(['900 200px Unbounded','700 92px "Roboto Mono"','600 24px "Geist Mono"','500 24px "Geist Mono"','700 92px "Pixelify Sans"'].map(s=>document.fonts.load(s).catch(()=>{}))).then(()=>{layout()});
   return{apply,layout,sync}})();
 
+/* ---------- the output cards: each coloured band runs the cover's specimen for that kind of work ---------- */
+const BANDS=(()=>{
+  const els=$$('.out .band'),none={sync(){},layout(){}};if(!els.length)return none;
+  const SEEDS=[51,3,41],FPS=24,P=[0,1,1,0,-1,-1],FM='"Geist Mono",ui-monospace,Menlo,monospace';
+  const hs=(a,b,c)=>{let v=(a*374761393+b*668265263+c*2246822519)|0;v=Math.imul(v^v>>>13,1274126177);v^=v>>>16;return(v>>>0)/4294967296};
+  const rgba=(h,a)=>`rgba(${hex(h).join(',')},${a})`;
+  const B=els.map((el,n)=>{const cv=document.createElement('canvas');cv.className='band-cv';cv.setAttribute('aria-hidden','true');el.prepend(cv);
+    return{el,cv,x:cv.getContext('2d'),g:mkSprite(SEEDS[n%3]),n,seed:SEEDS[n%3],num:$('b',el),w:0,h:0,k:1,col:'#888',j:0}});
+  let on=false,vis=false,f0=0,cur=0;
+  function layout(){const dpr=Math.min(devicePixelRatio||1,2);B.forEach(o=>{o.w=o.el.clientWidth;o.h=o.el.clientHeight;o.k=dpr;
+    o.cv.width=Math.max(1,Math.round(o.w*dpr));o.cv.height=Math.max(1,Math.round(o.h*dpr));o.col=getComputedStyle(o.el).backgroundColor});paint()}
+  function sprite(o,ox,oy,c,col,rows,st){const x=o.x,dy=st.fr?Math.round(c/2):0;
+    for(let y=0;y<9;y++){const rx=rows&&st.g&&hs(y,st.f,o.n+21)<st.g*.5?(Math.floor(hs(y,st.f,o.n+22)*5)-2)*c/2:0;
+      for(let i=0;i<12;i++){const v=o.g[y][i<6?i:11-i];if(!v)continue;
+        x.fillStyle=typeof col==='string'?col:(v===3&&st.blink?col[1]:col[v]);x.fillRect(ox+i*c+rx,oy+y*c+dy,c,c)}}
+    x.fillStyle=typeof col==='string'?col:col[1];(st.fr?[1,10]:[3,8]).forEach(i=>x.fillRect(ox+i*c,oy+9*c+dy,c,c))}
+  function one(o,F){
+    if(!o.w||!o.h)return;const x=o.x,W=o.w,H=o.h,f=F+o.n*29,ink=cfg.ink,paper=cfg.paper;
+    x.setTransform(o.k,0,0,o.k,0,0);x.fillStyle=o.col;x.fillRect(0,0,W,H);
+    const U=Math.max(9,Math.round(H/6)),nx=Math.ceil(W/U),ny=Math.ceil(H/U),lt=Math.floor(f/6);
+    /* lit cells */
+    for(let j=0;j<6;j++){const r=hs(j,lt,o.n*7+3);x.fillStyle=r<.62?rgba(ink,.05+r*.1):rgba(paper,.16+r*.22);
+      x.fillRect(Math.floor(hs(j,lt,o.n*7+1)*nx)*U,Math.floor(hs(j,lt,o.n*7+2)*ny)*U,U,U)}
+    /* grid, major line every four cells, crosses on the majors */
+    x.fillStyle=rgba(ink,.1);for(let i=U;i<W;i+=U)x.fillRect(i,0,1,H);for(let j=U;j<H;j+=U)x.fillRect(0,j,W,1);
+    x.fillStyle=rgba(ink,.24);for(let i=U*4;i<W;i+=U*4)x.fillRect(i,0,1,H);
+    /* glitch: a few frames every couple of seconds */
+    const gp=Math.floor(f/58),gk=f%58,gs=14+Math.floor(hs(gp,o.n,5)*30),gx=gk>=gs&&gk<gs+4?.45+hs(gp,gk,6)*.6:0;
+    const c=Math.max(3,Math.floor((H-14)/10.6)),u=Math.max(1,Math.round(c/3)),tick=Math.floor(f/8),
+      st={f,g:gx,fr:tick%2,blink:f%72>=40&&f%72<43},xo=P[tick%6]*c/2,
+      ox=Math.round(14+c*.9+xo),oy=Math.round((H-10*c)/2);
+    /* scan line, sweeping the band */
+    const per=FPS*3.2,sx=Math.round((f%per)/per*(W+80)-40);x.fillStyle=rgba(ink,.07);x.fillRect(sx-46,0,46,H);x.fillStyle=rgba(ink,.34);x.fillRect(sx,0,2,H);
+    /* dither burst around the cut */
+    if(gx){for(let j=0;j<Math.floor(gx*14);j++){const s=hs(j,f,41)<.3?c:u,px=Math.floor(hs(j,f,42)*W/s)*s,py=Math.floor(hs(j,f,43)*H/s)*s,r=hs(j,f,44);
+      x.fillStyle=r<.35?cfg.c4:r<.6?cfg.c5:r<.85?paper:ink;x.fillRect(px,py,s,s)}}
+    /* the specimen: shadow, split copies when it glitches, then the creature */
+    sprite(o,ox+u,oy+u,c,rgba(ink,.2),1,st);
+    if(gx){const dx=Math.ceil(gx*2.4)*u*(hs(f,1,o.n+71)<.5?-1:1);sprite(o,ox-dx,oy,c,cfg.c4,1,st);sprite(o,ox+dx,oy,c,cfg.c5,1,st)}
+    sprite(o,ox,oy,c,[,ink,paper,paper],1,st);
+    /* scan box, lagging a step behind */
+    const bx=Math.round(14+c*.9+P[Math.max(0,tick-(f%8<2?1:0))%6]*c/2)-Math.round(c*.7),by=oy-Math.round(c*.55),bw=12*c+Math.round(c*1.4),bh=10*c+Math.round(c*1.1)+(st.fr?0:0),q=Math.max(6,Math.round(c*1.3)),th=2;
+    x.fillStyle=ink;[[bx,by,1,1],[bx+bw,by,-1,1],[bx,by+bh,1,-1],[bx+bw,by+bh,-1,-1]].forEach(([px,py,a,b])=>{x.fillRect(a>0?px:px-q,b>0?py:py-th,q,th);x.fillRect(a>0?px:px-th,b>0?py:py-q,th,q)});
+    /* read-out beside the box */
+    const lx=bx+bw+14;if(W-lx>150&&H>=56){const id=String(o.n+1).padStart(2,'0');
+      x.font=`600 9.5px ${FM}`;x.textBaseline='top';x.textAlign='left';try{x.letterSpacing='1.2px'}catch(e){}
+      const tg=gx&&hs(f,3,o.n)<.6?'SPEC█MEN_'+id:'SPECIMEN_'+id,tw=Math.ceil(x.measureText(tg).width)+12;
+      x.fillStyle=ink;x.fillRect(lx,by,tw,15);x.fillStyle=paper;x.fillText(tg,lx+6,by+3);
+      x.fillStyle=rgba(ink,.66);x.font=`500 9px ${FM}`;x.fillText('SEED '+String(o.seed).padStart(4,'0')+' · F '+String(f%144).padStart(3,'0'),lx,by+21);
+      for(let i=0;i<12;i++){x.fillStyle=i<=Math.floor((f%144)/12)?ink:rgba(ink,.18);x.fillRect(lx+i*7,by+36,5,6)}
+      try{x.letterSpacing='0px'}catch(e){}}
+    /* the number jumps a cell when the band glitches */
+    const j=gx&&hs(f,o.n,150)<.7?(Math.floor(hs(f,o.n,151)*5)-2):0;if(j!==o.j){o.j=j;o.num.style.transform=j?`translateX(${j*c}px)`:''}}
+  function paint(){B.forEach(o=>one(o,RM.matches?0:cur))}
+  function tick(now){if(!on)return;const f=Math.floor((now-f0)/1000*FPS);if(f!==cur){cur=f;paint()}requestAnimationFrame(tick)}
+  function sync(){const want=vis&&!RM.matches&&!document.hidden&&aim<0;
+    if(want&&!on){on=true;f0=performance.now()-cur/FPS*1000;requestAnimationFrame(tick)}else if(!want){on=false;B.forEach(o=>{if(o.j){o.j=0;o.num.style.transform=''}})}}
+  new IntersectionObserver(es=>{vis=es.some(e=>e.isIntersecting);sync()},{threshold:.05}).observe($('#output'));
+  document.addEventListener('visibilitychange',sync);
+  if(window.ResizeObserver)new ResizeObserver(()=>layout()).observe(els[0]);
+  layout();if(document.fonts&&document.fonts.load)document.fonts.load('600 10px "Geist Mono"').then(paint,()=>{});
+  return{sync,layout}})();
+
 function apply(){
   const st=root.style,set=(k,v)=>st.setProperty(k,v);
   set('--paper',cfg.paper);set('--ink',cfg.ink);set('--paper0',cfg.paper);set('--ink0',cfg.ink);
@@ -1471,7 +1563,7 @@ function apply(){
   const tg=cfg.tagline.trim().split(' '),lastTwo=tg.splice(-2).join(' ');
   $('#tagline').innerHTML=`${esc(tg.join(' '))} <em>${esc(lastTwo)}</em>`;
   const m=$('#mail');m.textContent=cfg.email;m.href='mailto:'+cfg.email;m.closest('div').querySelector('[data-copy]').dataset.copy=cfg.email;
-  fit();layGrids();stripFit();drawMons();HERO.apply();
+  fit();layGrids();stripFit();drawMons();HERO.apply();BANDS.layout();
 }
 function buildTune(){
   const tu=$('#tu');let h='',grp='';
@@ -1519,7 +1611,7 @@ function intro(){
 buildTune();apply();
 if(fromHash(false)<0)intro();
 track();slip();
-let rz=0;addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(()=>{fit();layGrids();stripFit();HERO.layout();if(desk()&&cur>=0)go(cur,false);track()},120)});
+let rz=0;addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(()=>{fit();layGrids();stripFit();HERO.layout();BANDS.layout();EB.pos();if(desk()&&cur>=0)go(cur,false);track()},120)});
 if(document.fonts&&document.fonts.ready)document.fonts.ready.then(()=>{fit();layGrids()});
 })();
 </script>
