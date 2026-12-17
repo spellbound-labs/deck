@@ -1063,13 +1063,15 @@ function layWall(g){
   while(((C-1)*sh)%N===0&&C<12)C++;
   const cols=Array.from({length:C},(_,j)=>{const q={h:hero&&j<2?HH+gap:0,t:[]};if(hero&&!j)q.t.push({it:hero,y:0,h:HH,w:HW,first:true});for(let r=0;r<reps;r++)for(let i=0;i<N;i++){const idx=(i+j*sh)%N;q.t.push({it:list[idx],y:q.h,h:hs[idx],first:!seen.has(idx)});seen.add(idx);q.h+=hs[idx]+gap}return q});
   inn.style.height='';inn.innerHTML=cols.map(q=>`<div class="gcol" style="width:${cw}px">${q.t.map(t=>tileHTML(t.it,t.first)).join('')}</div>`).join('');
-  g._w={cw,step,off,C,PX:C*step,cols:cols.map((q,j)=>({el:inn.children[j],H:q.h,t:q.t.map((t,i)=>({el:inn.children[j].children[i],y:t.y,h:t.h,w:t.w||cw,top:null}))}))};
+  /* when every asset has the same shape (all vertical, say) the rows would line up: each column starts at its own height instead */
+  const uni=Math.max(...hs)/Math.min(...hs)<1.12,avg=hs.reduce((a,b)=>a+b,0)/N,PH=[0,.5,.22,.72,.38,.88];
+  g._w={cw,step,off,C,PX:C*step,cols:cols.map((q,j)=>({el:inn.children[j],H:q.h,dy:uni&&!(hero&&j<2)?Math.round(PH[j%PH.length]*avg):0,t:q.t.map((t,i)=>({el:inn.children[j].children[i],y:t.y,h:t.h,w:t.w||cw,top:null}))}))};
   g._w.cols.forEach(q=>q.t.forEach(t=>{t.el.style.width=t.w+'px';t.el.style.height=t.h+'px'}));
   /* first view: the first asset sits just right of the info window */
   g._p={x:-(Math.round(c.right-o.left)+gap*2+step*off),y:hero?-Math.max(22,Math.round(Math.min((H-HH)/2,56))):-22,vx:0,vy:0};if(g._gn)g._gn.textContent=all.length+' assets · drag';
   placeWall(g)}
 function placeWall(g){const w=g._w,p=g._p;if(!w)return;
-  w.cols.forEach((q,j)=>{const x=(((j*w.step-p.x)%w.PX)+w.PX)%w.PX-w.step*w.off,py=((p.y%q.H)+q.H)%q.H;
+  w.cols.forEach((q,j)=>{const x=(((j*w.step-p.x)%w.PX)+w.PX)%w.PX-w.step*w.off,py=(((p.y+q.dy)%q.H)+q.H)%q.H;
     q.el.style.transform=`translate(${x.toFixed(1)}px,${(-py).toFixed(1)}px)`;
     q.t.forEach(t=>{const top=(((t.y-py+t.h)%q.H)+q.H)%q.H-t.h+py;if(top!==t.top){t.top=top;t.el.style.top=top+'px'}})})}
 function layGrids(){grids.forEach(g=>{if(desk()&&g._list.length>1)layWall(g);else layStatic(g)});watchVids()}
