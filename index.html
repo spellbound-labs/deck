@@ -1303,11 +1303,13 @@ const CUT=(()=>{
   function stop(){cancelAnimationFrame(raf);ph=-1;end=null;cv.style.display='none';tag.style.display='none'}
   return{to,stop}})();
 function go(i,smooth=true){
-  i=clamp(i,0,N-1);const s=slides[i],cutting=desk()&&smooth&&!RM.matches&&Math.abs(deck.scrollLeft-s.offsetLeft)>2;
+  i=clamp(i,0,N-1);const s=slides[i],from=slides[clamp(Math.round(deck.scrollLeft/(deck.clientWidth||1)),0,N-1)],
+    /* the pixel cut only marks a change of chapter: cover, intro, work, contact; inside a chapter the page glides */
+    cat=x=>x.id==='cover'?'cover':x.dataset.part,cutting=desk()&&smooth&&!RM.matches&&Math.abs(deck.scrollLeft-s.offsetLeft)>2&&cat(s)!==cat(from);
   aim=i;if(!cutting)reveal(s);setCur(i,cutting);syncVids();HERO.sync();BANDS.sync();
   const end=()=>{deck.classList.remove('moving');aim=-1;syncVids();HERO.sync();BANDS.sync();warm(i)};
   if(cutting){deck.classList.add('moving');CUT.to(s,i,end);return}
-  if(desk()){CUT.stop();deck.classList.add('moving');tween(()=>deck.scrollLeft,v=>{deck.scrollLeft=v},s.offsetLeft,0,end)}
+  if(desk()){CUT.stop();deck.classList.add('moving');tween(()=>deck.scrollLeft,v=>{deck.scrollLeft=v},s.offsetLeft,smooth?340:0,end)}
   else{const to=Math.max(0,s.getBoundingClientRect().top+scrollY-40);tween(()=>scrollY,v=>scrollTo(0,v),to,smooth?clamp(260+Math.abs(to-scrollY)/14,300,620):0,end)}
 }
 const step=d=>go((aim>=0?aim:cur)+d);
