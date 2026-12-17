@@ -1596,7 +1596,7 @@ const HERO=(()=>{
   if(document.fonts&&document.fonts.load)Promise.all(['900 200px Unbounded','700 92px "Roboto Mono"','600 24px "Geist Mono"','500 24px "Geist Mono"','700 92px "Pixelify Sans"'].map(s=>document.fonts.load(s).catch(()=>{}))).then(()=>{layout()});
   return{apply,layout,sync}})();
 
-/* ---------- the output cards: each coloured band runs the cover's specimen for that kind of work ---------- */
+/* ---------- the output cards: each coloured band runs a live grid: lit cells, a scan line, a glitch every few seconds ---------- */
 const BANDS=(()=>{
   const els=$$('.out .band'),none={sync(){},layout(){}};if(!els.length)return none;
   const SEEDS=[51,3,41],FPS=24,P=[0,1,1,0,-1,-1],FM='"Geist Mono",ui-monospace,Menlo,monospace';
@@ -1632,21 +1632,6 @@ const BANDS=(()=>{
     /* dither burst around the cut */
     if(gx){for(let j=0;j<Math.floor(gx*14);j++){const s=hs(j,f,41)<.3?c:u,px=Math.floor(hs(j,f,42)*W/s)*s,py=Math.floor(hs(j,f,43)*H/s)*s,r=hs(j,f,44);
       x.fillStyle=r<.35?cfg.c4:r<.6?cfg.c5:r<.85?paper:ink;x.fillRect(px,py,s,s)}}
-    /* the specimen: shadow, split copies when it glitches, then the creature */
-    sprite(o,ox+u,oy+u,c,rgba(ink,.2),1,st);
-    if(gx){const dx=Math.ceil(gx*2.4)*u*(hs(f,1,o.n+71)<.5?-1:1);sprite(o,ox-dx,oy,c,cfg.c4,1,st);sprite(o,ox+dx,oy,c,cfg.c5,1,st)}
-    sprite(o,ox,oy,c,[,ink,paper,paper],1,st);
-    /* scan box, lagging a step behind */
-    const bx=Math.round(14+c*.9+P[Math.max(0,tick-(f%8<2?1:0))%6]*c/2)-Math.round(c*.7),by=oy-Math.round(c*.55),bw=12*c+Math.round(c*1.4),bh=10*c+Math.round(c*1.1)+(st.fr?0:0),q=Math.max(6,Math.round(c*1.3)),th=2;
-    x.fillStyle=ink;[[bx,by,1,1],[bx+bw,by,-1,1],[bx,by+bh,1,-1],[bx+bw,by+bh,-1,-1]].forEach(([px,py,a,b])=>{x.fillRect(a>0?px:px-q,b>0?py:py-th,q,th);x.fillRect(a>0?px:px-th,b>0?py:py-q,th,q)});
-    /* read-out beside the box */
-    const lx=bx+bw+14;if(W-lx>150&&H>=56){const id=String(o.n+1).padStart(2,'0');
-      x.font=`600 9.5px ${FM}`;x.textBaseline='top';x.textAlign='left';try{x.letterSpacing='1.2px'}catch(e){}
-      const tg=gx&&hs(f,3,o.n)<.6?'SPEC█MEN_'+id:'SPECIMEN_'+id,tw=Math.ceil(x.measureText(tg).width)+12;
-      x.fillStyle=ink;x.fillRect(lx,by,tw,15);x.fillStyle=paper;x.fillText(tg,lx+6,by+3);
-      x.fillStyle=rgba(ink,.66);x.font=`500 9px ${FM}`;x.fillText('SEED '+String(o.seed).padStart(4,'0')+' · F '+String(f%144).padStart(3,'0'),lx,by+21);
-      for(let i=0;i<12;i++){x.fillStyle=i<=Math.floor((f%144)/12)?ink:rgba(ink,.18);x.fillRect(lx+i*7,by+36,5,6)}
-      try{x.letterSpacing='0px'}catch(e){}}
     /* the number jumps a cell when the band glitches */
     const j=gx&&hs(f,o.n,150)<.7?(Math.floor(hs(f,o.n,151)*5)-2):0;if(j!==o.j){o.j=j;o.num.style.transform=j?`translateX(${j*c}px)`:''}}
   function paint(){B.forEach(o=>one(o,RM.matches?0:cur))}
